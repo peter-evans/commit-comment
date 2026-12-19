@@ -58,6 +58,7 @@ The SHA defaults to `github.sha` OR, for `pull_request` events `github.event.pul
 | `repository` | The full name of the target repository. | `github.repository` (current repository) |
 | `sha` | The commit SHA. | `github.sha` OR, for `pull_request` events `github.event.pull_request.head.sha` |
 | `path` | Relative path of the file to comment on. | |
+| `line` | One-based line in the committed file, for example `line: 42` with `path: src/app.ts`. Requires a path and cannot be combined with `position` or `comment-id`. Makes one read of the commit (requires contents read) and fails before posting if the path is outside the first 100 files or the line is absent from the text patch. | |
 | `position` | Line index in the diff to comment on. | |
 | `comment-id` | The id of the comment to update. | |
 | `body` | The comment body. Cannot be used in conjunction with `body-path`. | |

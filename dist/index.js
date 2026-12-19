@@ -57,6 +57,7 @@ var __asyncValues = (this && this.__asyncValues) || function (o) {
 };
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.createOrUpdateCommitComment = createOrUpdateCommitComment;
+const position_1 = __nccwpck_require__(9249);
 const core = __importStar(__nccwpck_require__(7484));
 const github = __importStar(__nccwpck_require__(3228));
 const utils = __importStar(__nccwpck_require__(9277));
@@ -241,8 +242,28 @@ function getCommentReactionsForUser(octokit, owner, repo, commentId, user) {
 }
 function createOrUpdateCommitComment(inputs, body) {
     return __awaiter(this, void 0, void 0, function* () {
+        var _a;
         const [owner, repo] = inputs.repository.split('/');
         const octokit = github.getOctokit(inputs.token);
+        if (inputs.line) {
+            if (inputs.commentId || !inputs.path || inputs.position) {
+                throw new Error("'line' requires a path and cannot be combined with position or comment-id.");
+            }
+            const line = Number(inputs.line);
+            if (!/^[1-9]\d*$/.test(inputs.line) || !Number.isSafeInteger(line)) {
+                throw new Error("'line' must be a positive integer.");
+            }
+            const { data } = yield octokit.rest.repos.getCommit({
+                owner,
+                repo,
+                ref: inputs.sha,
+                per_page: 100
+            });
+            const file = (_a = data.files) === null || _a === void 0 ? void 0 : _a.find(item => item.filename === inputs.path);
+            inputs.position = (0, position_1.positionForLine)(file === null || file === void 0 ? void 0 : file.patch, line);
+            // Use the exact commit we resolved even when the input is a moving ref.
+            inputs.sha = data.sha;
+        }
         const commentId = inputs.commentId
             ? yield updateCommitComment(octokit, owner, repo, inputs.commentId, body, inputs.editMode, inputs.appendSeparator)
             : yield createCommitComment(octokit, owner, repo, inputs.sha, inputs.path, inputs.position, body);
@@ -347,6 +368,7 @@ function run() {
                 sha: core.getInput('sha'),
                 path: core.getInput('path'),
                 position: core.getInput('position'),
+                line: core.getInput('line'),
                 commentId: Number(core.getInput('comment-id')),
                 body: core.getInput('body'),
                 bodyPath: core.getInput('body-path') || core.getInput('body-file'),
@@ -390,7 +412,7 @@ function run() {
                     throw new Error("Missing comment 'body' or 'body-path'.");
                 }
             }
-            (0, commit_comment_1.createOrUpdateCommitComment)(inputs, body);
+            yield (0, commit_comment_1.createOrUpdateCommitComment)(inputs, body);
         }
         catch (error) {
             core.debug((0, util_1.inspect)(error));
@@ -403,6 +425,37 @@ function run() {
     });
 }
 run();
+
+
+/***/ }),
+
+/***/ 9249:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.positionForLine = positionForLine;
+const coordinates_1 = __nccwpck_require__(12);
+// GitHub counts physical rows after the first hunk header, including later headers.
+function positionForLine(patch, line) {
+    var _a, _b;
+    if (!(patch === null || patch === void 0 ? void 0 : patch.startsWith('@@ '))) {
+        throw new Error('No text patch for the selected path in the first 100 files.');
+    }
+    const rows = patch.split('\n');
+    let position = 0;
+    for (const row of (0, coordinates_1.patchCoordinates)(patch)) {
+        while (((_a = rows[position]) === null || _a === void 0 ? void 0 : _a.startsWith('@@ ')) ||
+            ((_b = rows[position]) === null || _b === void 0 ? void 0 : _b.startsWith('\\'))) {
+            position++;
+        }
+        if (row.newLine === line)
+            return position;
+        position++;
+    }
+    throw new Error(`Line ${line} is not in the commit diff.`);
+}
 
 
 /***/ }),
@@ -32254,6 +32307,61 @@ function parseParams (str) {
 module.exports = parseParams
 
 
+/***/ }),
+
+/***/ 12:
+/***/ ((__unused_webpack___webpack_module__, __webpack_exports__, __nccwpck_require__) => {
+
+"use strict";
+__nccwpck_require__.r(__webpack_exports__);
+/* harmony export */ __nccwpck_require__.d(__webpack_exports__, {
+/* harmony export */   patchCoordinates: () => (/* binding */ patchCoordinates)
+/* harmony export */ });
+/**
+ * Iterate actual rows of a single-file unified patch, including partial host API hunks.
+ * The iterator does not assert completeness or validate the patch against a commit.
+ */
+function* patchCoordinates(patch) {
+  if (typeof patch !== 'string') throw new TypeError('expected a file patch')
+  let left = 0, right = 0, oldLine = 0, newLine = 0
+  let cursor = 0
+  while (cursor < patch.length) {
+    const end = patch.indexOf('\n', cursor)
+    const row = patch.slice(cursor, end === -1 ? patch.length : end).replace(/\r$/, '')
+    cursor = end === -1 ? patch.length : end + 1
+    if (row.startsWith('@@')) {
+      left = right = 0
+      const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(row)
+      if (!h) continue
+      oldLine = Number(h[1])
+      newLine = Number(h[3])
+      left = Number(h[2] ?? 1)
+      right = Number(h[4] ?? 1)
+      if ((left && !oldLine) || (right && !newLine) ||
+          !Number.isSafeInteger(oldLine + left) || !Number.isSafeInteger(newLine + right)) {
+        left = right = 0
+      }
+      continue
+    }
+    if ((!left && !right) || row.startsWith('\\')) continue
+    if (row.startsWith('+') && right) {
+      right--
+      yield { type: 'added', oldLine: null, newLine: newLine++ }
+    } else if (row.startsWith('-') && left) {
+      left--
+      yield { type: 'removed', oldLine: oldLine++, newLine: null }
+    } else if ((row.startsWith(' ') || row === '') && left && right) {
+      // diff.suppressBlankEmpty drops the prefix on empty context lines.
+      left--
+      right--
+      yield { type: 'context', oldLine: oldLine++, newLine: newLine++ }
+    } else {
+      left = right = 0
+    }
+  }
+}
+
+
 /***/ })
 
 /******/ 	});
@@ -32291,6 +32399,34 @@ module.exports = parseParams
 /************************************************************************/
 /******/ 	/* webpack/runtime/asset-relocator-loader */
 /******/ 	if (typeof __nccwpck_require__ !== 'undefined') __nccwpck_require__.ab = __dirname + "/";
+/******/ 	
+/******/ 	/* webpack/runtime/define property getters */
+/******/ 	(() => {
+/******/ 		// define getter functions for harmony exports
+/******/ 		__nccwpck_require__.d = (exports, definition) => {
+/******/ 			for(var key in definition) {
+/******/ 				if(__nccwpck_require__.o(definition, key) && !__nccwpck_require__.o(exports, key)) {
+/******/ 					Object.defineProperty(exports, key, { enumerable: true, get: definition[key] });
+/******/ 				}
+/******/ 			}
+/******/ 		};
+/******/ 	})();
+/******/ 	
+/******/ 	/* webpack/runtime/hasOwnProperty shorthand */
+/******/ 	(() => {
+/******/ 		__nccwpck_require__.o = (obj, prop) => (Object.prototype.hasOwnProperty.call(obj, prop))
+/******/ 	})();
+/******/ 	
+/******/ 	/* webpack/runtime/make namespace object */
+/******/ 	(() => {
+/******/ 		// define __esModule on exports
+/******/ 		__nccwpck_require__.r = (exports) => {
+/******/ 			if(typeof Symbol !== 'undefined' && Symbol.toStringTag) {
+/******/ 				Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
+/******/ 			}
+/******/ 			Object.defineProperty(exports, '__esModule', { value: true });
+/******/ 		};
+/******/ 	})();
 /******/ 	
 /************************************************************************/
 /******/ 	

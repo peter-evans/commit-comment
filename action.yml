@@ -11,6 +11,8 @@ inputs:
     description: 'The commit SHA.'
   path:
     description: 'Relative path of the file to comment on.'
+  line:
+    description: 'One-based line in the committed file. Requires path and cannot be combined with position or comment-id.'
   position:
     description: 'Line index in the diff to comment on.'
   comment-id:

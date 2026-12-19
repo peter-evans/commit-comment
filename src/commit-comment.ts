@@ -1,3 +1,4 @@
+import {positionForLine} from './position'
 import * as core from '@actions/core'
 import * as github from '@actions/github'
 import * as utils from './utils'
@@ -8,7 +9,8 @@ export interface Inputs {
   repository: string
   sha: string
   path: string
-  position: string
+  position: string | number
+  line?: string
   commentId: number
   body: string
   bodyPath: string
@@ -135,7 +137,7 @@ async function createCommitComment(
   repo: string,
   sha: string,
   path: string,
-  position: string,
+  position: string | number,
   body: string
 ): Promise<number> {
   body = truncateBody(body)
@@ -246,6 +248,28 @@ export async function createOrUpdateCommitComment(
   const [owner, repo] = inputs.repository.split('/')
 
   const octokit = github.getOctokit(inputs.token)
+
+  if (inputs.line) {
+    if (inputs.commentId || !inputs.path || inputs.position) {
+      throw new Error(
+        "'line' requires a path and cannot be combined with position or comment-id."
+      )
+    }
+    const line = Number(inputs.line)
+    if (!/^[1-9]\d*$/.test(inputs.line) || !Number.isSafeInteger(line)) {
+      throw new Error("'line' must be a positive integer.")
+    }
+    const {data} = await octokit.rest.repos.getCommit({
+      owner,
+      repo,
+      ref: inputs.sha,
+      per_page: 100
+    })
+    const file = data.files?.find(item => item.filename === inputs.path)
+    inputs.position = positionForLine(file?.patch, line)
+    // Use the exact commit we resolved even when the input is a moving ref.
+    inputs.sha = data.sha
+  }
 
   const commentId = inputs.commentId
     ? await updateCommitComment(
