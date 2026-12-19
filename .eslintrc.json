@@ -12,6 +12,11 @@
     "plugin:prettier/recommended"
   ],
   "plugins": ["@typescript-eslint"],
+  "settings": {
+    "import/resolver": {
+      "node": { "extensions": [".js", ".mjs", ".ts", ".json", ".node"] }
+    }
+  },
   "rules": {
     "@typescript-eslint/camelcase": "off"
   }

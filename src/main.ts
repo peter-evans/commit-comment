@@ -31,6 +31,7 @@ async function run(): Promise<void> {
       sha: core.getInput('sha'),
       path: core.getInput('path'),
       position: core.getInput('position'),
+      line: core.getInput('line'),
       commentId: Number(core.getInput('comment-id')),
       body: core.getInput('body'),
       bodyPath: core.getInput('body-path') || core.getInput('body-file'),
@@ -82,7 +83,7 @@ async function run(): Promise<void> {
       }
     }
 
-    createOrUpdateCommitComment(inputs, body)
+    await createOrUpdateCommitComment(inputs, body)
   } catch (error) {
     core.debug(inspect(error))
     const errMsg = utils.getErrorMessage(error)
