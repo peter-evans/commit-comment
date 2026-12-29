@@ -82,7 +82,7 @@ async function run(): Promise<void> {
       }
     }
 
-    createOrUpdateCommitComment(inputs, body)
+    await createOrUpdateCommitComment(inputs, body)
   } catch (error) {
     core.debug(inspect(error))
     const errMsg = utils.getErrorMessage(error)
